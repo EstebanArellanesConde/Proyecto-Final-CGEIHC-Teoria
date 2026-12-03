@@ -1,5 +1,5 @@
-from .common import vectors,diffuse,color
+from .common import BASE,vectors,diffuse,color
 
-def shade(position,normal):
+def shade(position,normal,base=BASE):
     n,l,_=vectors(position,normal)
-    return color(diffuse(n,l))
+    return color(diffuse(n,l),base=base)

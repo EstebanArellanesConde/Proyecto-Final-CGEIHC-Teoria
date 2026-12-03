@@ -1,9 +1,10 @@
 import numpy as np
 from viewer.transforms.viewport import viewport
 from viewer.lighting import phong,blinn_phong
+from viewer.lighting.common import BASE
 
 
-def triangle(buffer,depth,tri,mode,flat):
+def triangle(buffer,depth,tri,mode,flat,base=BASE):
     h,w=depth.shape
     p=viewport(tri[:,:4],w,h)
     xmin=max(0,int(np.floor(p[:,0].min()))); xmax=min(w-1,int(np.ceil(p[:,0].max())))
@@ -30,7 +31,7 @@ def triangle(buffer,depth,tri,mode,flat):
         else:
             attrs=weights@tri[:,4:10]
             shader=phong if mode=='Phong' else blinn_phong
-            rgb=shader.shade(attrs[:,:3],attrs[:,3:6])
+            rgb=shader.shade(attrs[:,:3],attrs[:,3:6],base)
     pixels[mask]=np.rint(np.clip(rgb,0,1)*255).astype(np.uint8)
 
 

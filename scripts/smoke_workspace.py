@@ -13,6 +13,7 @@ def main():
       root.update();sleep(.01)
       if monotonic()-t>timeout:raise AssertionError(view.status.get())
     try:
+     view.compare()
      until(lambda: view.results is not None and not view.live_busy)
      assert len(view.results)==5
      initial={m:f.copy() for m,f,_ in view.results}
@@ -25,6 +26,10 @@ def main():
       assert not np.array_equal(initial[m],f),m
       expected=view.renderer.render(view._angles(view.frame_index),m,view.zoom)
       assert np.array_equal(expected,f),m
+     view.set_material('#EB8C00');until(lambda:not view.live_busy)
+     assert view.renderer.backend in ('reference','native','cuda') and view.material_hex()=='#EB8C00'
+     view.set_material(None);until(lambda:not view.live_busy)
+     view.backend.set('auto');view.change_backend();until(lambda:not view.live_busy)
      view._zoom_by(1.1);until(lambda:not view.live_busy)
      assert view.zoom>1
      view.reset_orbit();until(lambda:not view.live_busy)
@@ -34,7 +39,8 @@ def main():
      view.toggle_play();until(lambda:view.playing);assert len(view.frames)==120
      view.toggle_play();view.compare();until(lambda:not view.live_busy);assert view.workspace=='Compare'
      print('Live synchronized drag, zoom, reset, inspect, animation: OK')
-    finally:view.close()
+    finally:
+     view.close();view.close()
 
 if __name__ == "__main__":
     main()
