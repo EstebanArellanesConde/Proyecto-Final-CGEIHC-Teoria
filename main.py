@@ -13,12 +13,13 @@ def main():
     parser.add_argument("--obj", type=Path, default=Path(__file__).parent / "assets/bottle.obj")
     parser.add_argument("--mode", choices=MODES, default="Phong")
     parser.add_argument("--angles", type=float, nargs=3, default=(15, 25, 10))
-    parser.add_argument("--backend", choices=("reference", "native", "cuda", "auto"), default="reference")
+    parser.add_argument("--backend", choices=("reference", "native", "cuda", "auto"), default=None)
     parser.add_argument("--width", type=int, default=360)
     parser.add_argument("--height", type=int, default=360)
     args = parser.parse_args()
     if args.width <= 0 or args.height <= 0:
         parser.error("La resolución debe ser positiva")
+    args.backend = args.backend or ("reference" if args.render or args.gif else "auto")
     if args.render or args.gif:
         renderer = Renderer(load_obj(args.obj), args.width, args.height, args.backend)
         if args.gif:
