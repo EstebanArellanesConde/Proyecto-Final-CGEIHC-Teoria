@@ -7,7 +7,7 @@ name = "cgeihc-software-renderer"
 version = "0.7.0"
 description = "Educational software 3D renderer with optional native acceleration"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26,<3", "Pillow>=10,<13"]
+dependencies = ["numpy>=1.26,<3", "Pillow>=10,<14"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
