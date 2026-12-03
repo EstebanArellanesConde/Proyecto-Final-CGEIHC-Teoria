@@ -33,3 +33,6 @@ Medianas de 24 poses a 360×360 en el entorno de pruebas, no en el Acer del usua
 OMP_NUM_THREADS=4 RENDERER_REQUIRE_NATIVE=1 python -m pytest -q
 OMP_NUM_THREADS=4 python -m scripts.smoke_workspace
 ```
+
+
+**0.6 update:** Inspect is the default; see [interaction notes](INTERACTION_V06.md) for virtual trackball and material controls.

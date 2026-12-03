@@ -1,10 +1,15 @@
 """Synchronized software-rendered viewports. All Tk access stays on the UI thread."""
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, colorchooser
 from pathlib import Path
 from threading import Thread, Event
 from queue import Queue, Empty
 from time import perf_counter
+import math
+import numpy as np
+from viewer.orbit import sphere, arcball, axis_angle, euler_display
+from viewer.transforms.world_space import model_matrix
+from viewer.lighting.common import BASE
 from PIL import Image, ImageTk
 from viewer.renderer import Renderer, MODES
 from viewer.mesh import load_obj
@@ -25,15 +30,16 @@ class Viewer:
     def __init__(self, root, path=DEFAULT, mode='Phong', backend='reference', width=360, height=360):
         self.root = root
         root.title('Render Studio — Shading workspace')
-        root.geometry('1280x820'); root.minsize(960, 660); root.configure(bg=BG)
+        root.geometry('1280x820'); root.minsize(960, 740); root.configure(bg=BG)
         self.width, self.height, self.path = width, height, Path(path)
-        self.renderer = Renderer(load_obj(path), width, height, backend)
+        self.material = tuple(BASE)
+        self.renderer = Renderer(load_obj(path), width, height, backend, self.material)
         self.mode = tk.StringVar(value=mode); self.backend = tk.StringVar(value=backend)
         self.status = tk.StringVar(value='Preparando espacio de trabajo…')
         self.info = tk.StringVar(); self.pose_text = tk.StringVar(); self.timeline_text = tk.StringVar()
         self.frame_var = tk.DoubleVar(value=0)
-        self.frame_index = 0; self.orbit = (12., 24., 0.); self.zoom = 1.
-        self.workspace = 'Compare'; self.drag_origin = None
+        self.frame_index = 0; self.orbit = model_matrix((12., 24., 0.)); self.zoom = 1.
+        self.workspace = 'Inspect'; self.drag_origin = None
         self.current = None; self.results = None; self.frames = None
         self.playing = self.pending = self.exporting = self.closed = False
         self.token = 0; self.cancel = Event(); self.queue = Queue(); self.requests = Queue()
@@ -42,7 +48,7 @@ class Viewer:
         self.cells = {}; self.photos = {}; self.metrics = {}; self.images = {}
         self._style(); self._layout(); self._metadata()
         Thread(target=self._worker, daemon=True).start()
-        self.request_preview(); root.after(12, self.poll)
+        self.request_preview(); self.poll_after = root.after(12, self.poll)
         root.protocol('WM_DELETE_WINDOW', self.close)
         for key, callback in [('<Control-o>', self.open_file), ('<Control-s>', self.save_png),
                               ('<Control-d>', self.compare), ('<F5>', self.toggle_play),
@@ -80,31 +86,33 @@ class Viewer:
         toolbar = tk.Frame(self.root,bg=BG,padx=20,pady=4); toolbar.pack(fill='x')
         self.compare_button = ttk.Button(toolbar,text='Compare',command=self.compare); self.compare_button.pack(side='left',padx=(0,4))
         self.inspect_button = ttk.Button(toolbar,text='Inspect',command=self.inspect); self.inspect_button.pack(side='left')
-        tk.Label(toolbar,text='Arrastra para girar · Shift + arrastra: eje Z · Rueda: zoom',bg=BG,fg=MUTED).pack(side='left',padx=16)
+        tk.Label(toolbar,text='Arrastra para girar · Shift + arrastra: giro en pantalla · Rueda: zoom',bg=BG,fg=MUTED).pack(side='left',padx=16)
         ttk.Button(toolbar,text='Restablecer',command=self.reset_orbit).pack(side='right')
         body = tk.Frame(self.root,bg=BG,padx=20,pady=10); body.pack(fill='both',expand=True)
-        sidebar = ttk.Frame(body,padding=14,width=222); sidebar.pack(side='right',fill='y',padx=(12,0)); sidebar.pack_propagate(False)
+        sidebar = ttk.Frame(body,padding=10,width=222); sidebar.pack(side='right',fill='y',padx=(12,0)); sidebar.pack_propagate(False)
         ttk.Label(sidebar,text='Escena',style='Heading.TLabel').pack(anchor='w')
-        ttk.Label(sidebar,textvariable=self.info,wraplength=190,justify='left').pack(anchor='w',pady=(10,8))
+        ttk.Label(sidebar,textvariable=self.info,wraplength=190,justify='left').pack(anchor='w',pady=(5,4))
         models=ttk.Frame(sidebar); models.pack(fill='x')
         ttk.Button(models,text='Botella',command=lambda:self.set_model(DEFAULT)).pack(side='left',fill='x',expand=True,padx=(0,3))
         ttk.Button(models,text='Cubo',command=lambda:self.set_model(DEFAULT.with_name('cube.obj'))).pack(side='left',fill='x',expand=True)
-        ttk.Separator(sidebar).pack(fill='x',pady=9)
+        ttk.Separator(sidebar).pack(fill='x',pady=6)
         ttk.Label(sidebar,text='Orientación',style='Heading.TLabel').pack(anchor='w')
-        ttk.Label(sidebar,textvariable=self.pose_text,justify='left',style='Muted.TLabel').pack(anchor='w',pady=8)
+        ttk.Label(sidebar,textvariable=self.pose_text,justify='left',style='Muted.TLabel').pack(anchor='w',pady=4)
         row=ttk.Frame(sidebar);row.pack(fill='x')
         for title, angles in [('Frente',(0,0,0)),('Lado',(0,90,0)),('Arriba',(90,0,0))]:
             ttk.Button(row,text=title,width=5,style='Compact.TButton',command=lambda a=angles:self.set_orientation(a)).pack(side='left',fill='x',expand=True)
-        ttk.Separator(sidebar).pack(fill='x',pady=9)
+        ttk.Separator(sidebar).pack(fill='x',pady=6)
         ttk.Label(sidebar,text='Motor',style='Heading.TLabel').pack(anchor='w')
-        combo=ttk.Combobox(sidebar,textvariable=self.backend,values=('auto','reference','native','cuda'),state='readonly');combo.pack(fill='x',pady=(8,5));combo.bind('<<ComboboxSelected>>',lambda e:self.change_backend())
+        combo=ttk.Combobox(sidebar,textvariable=self.backend,values=('auto','reference','native','cuda'),state='readonly');combo.pack(fill='x',pady=(4,3));combo.bind('<<ComboboxSelected>>',lambda e:self.change_backend())
         self.backend_label=ttk.Label(sidebar,style='Muted.TLabel',wraplength=190);self.backend_label.pack(anchor='w')
-        ttk.Separator(sidebar).pack(fill='x',pady=9)
-        ttk.Label(sidebar,text='Animación / GIF',style='Heading.TLabel').pack(anchor='w')
-        selector=ttk.Combobox(sidebar,textvariable=self.mode,values=MODES,state='readonly');selector.pack(fill='x',pady=(8,4));selector.bind('<<ComboboxSelected>>',lambda e:self.invalidate())
-        ttk.Label(sidebar,text='5 s · 24 FPS · 120 cuadros\nReproducción en Inspect',style='Muted.TLabel',justify='left').pack(anchor='w',pady=4)
-        self.progress=ttk.Progressbar(sidebar,maximum=FRAME_COUNT);self.progress.pack(fill='x',pady=5)
-        ttk.Label(sidebar,text='Software renderer\nPython / C++ opcional',style='Muted.TLabel',justify='left').pack(side='bottom',anchor='w')
+        ttk.Separator(sidebar).pack(fill='x',pady=6)
+        ttk.Label(sidebar,text='Material',style='Heading.TLabel').pack(anchor='w')
+        palette=ttk.Frame(sidebar);palette.pack(fill='x',pady=(6,3))
+        for i,hexcolor in enumerate(('#29a6de','#eb8c00','#db536a','#57ae78','#d9d9d9')):
+            palette.columnconfigure(i,weight=1,uniform='swatch')
+            sw=tk.Button(palette,bg=hexcolor,activebackground=hexcolor,width=1,padx=0,relief='flat',bd=0,command=lambda h=hexcolor:self.set_material(h));sw.grid(row=0,column=i,sticky='ew',padx=2)
+        self.material_button=ttk.Button(sidebar,text='Elegir color…',command=self.choose_material);self.material_button.pack(fill='x',pady=3)
+        ttk.Button(sidebar,text='Color original',command=lambda:self.set_material(None),style='Compact.TButton').pack(fill='x')
         self.stage=tk.Frame(body,bg=BG);self.stage.pack(side='left',fill='both',expand=True)
         self.grid=tk.Frame(self.stage,bg=BG);self.focus=tk.Frame(self.stage,bg=BG)
         for i in range(3): self.grid.columnconfigure(i,weight=1,uniform='column')
@@ -114,12 +122,13 @@ class Viewer:
         cell=self._cell(self.focus,'Inspect');cell.pack(fill='both',expand=True)
         bottom=ttk.Frame(self.root,padding=(20,8));bottom.pack(fill='x')
         self.play_button=ttk.Button(bottom,text='Reproducir animación',style='Accent.TButton',command=self.toggle_play);self.play_button.pack(side='left')
+        self.progress=ttk.Progressbar(bottom,maximum=FRAME_COUNT,length=75);self.progress.pack(side='left',padx=4)
         ttk.Button(bottom,text='Detener',command=self.stop).pack(side='left',padx=6)
         self.slider=ttk.Scale(bottom,from_=0,to=FRAME_COUNT-1,variable=self.frame_var,command=self.seek);self.slider.pack(side='left',fill='x',expand=True,padx=12)
         ttk.Label(bottom,textvariable=self.timeline_text,style='Muted.TLabel').pack(side='right')
         status=tk.Frame(self.root,bg=BG,padx=20,pady=6);status.pack(fill='x')
         tk.Label(status,textvariable=self.status,bg=BG,fg=MUTED,anchor='w').pack(side='left',fill='x',expand=True)
-        tk.Label(status,text='CGEIHC  /  0.5',bg=BG,fg=ACCENT).pack(side='right')
+        tk.Label(status,text='CGEIHC  /  0.6',bg=BG,fg=ACCENT).pack(side='right')
         self._show_workspace();self._set_index(0)
 
     def _cell(self,parent,name):
@@ -127,6 +136,8 @@ class Viewer:
         bar=ttk.Frame(cell,padding=(10,5));bar.pack(fill='x')
         title=ttk.Label(bar,text=name if name!='Delta' else 'Difference',style='Heading.TLabel');title.pack(side='left')
         metric=ttk.Label(bar,text='—',style='Muted.TLabel');metric.pack(side='right');self.metrics[name]=metric
+        if name=='Inspect':
+            selector=ttk.Combobox(bar,textvariable=self.mode,values=MODES,state='readonly',width=15);selector.pack(side='left',padx=12);selector.bind('<<ComboboxSelected>>',lambda e:self.invalidate())
         area=tk.Frame(cell,bg=VIEW);area.pack(fill='both',expand=True)
         label=tk.Label(area,bg=VIEW,bd=0,cursor='hand2');label.place(relx=.5,rely=.5,anchor='center')
         ttk.Label(cell,text=DESCRIPTIONS.get(name,'Vista individual'),style='Muted.TLabel',padding=(10,5)).pack(fill='x')
@@ -147,22 +158,23 @@ class Viewer:
     def _metadata(self):
         mesh=self.renderer.mesh
         self.info.set(f'{self.path.name}\n{len(mesh.vertices):,} vértices · {len(mesh.faces):,} triángulos')
-        self.backend_label.configure(text=f'Activo: {self.renderer.backend}\n{self.width} × {self.height} px')
+        self.backend_label.configure(text=f'Activo: {self.renderer.backend}\n{self.width} × {self.height} px'+('\nColor personalizado: Python' if self.material != tuple(BASE) else ''))
+        self.material_button.configure(text='Color · '+self.material_hex())
         self._pose_info()
 
     def _pose_info(self):
-        a=self._angles(self.frame_index)
+        a=euler_display(self._angles(self.frame_index))
         self.pose_text.set(f'X  {a[0]%360:6.1f}°    Y  {a[1]%360:6.1f}°\nZ  {a[2]%360:6.1f}°    Zoom {self.zoom:.2f}×')
 
     def _angles(self,index):
-        return tuple(a+b for a,b in zip(self.orbit,pose(index)))
+        return model_matrix(pose(index)) @ self.orbit
 
     def _worker(self):
         while True:
             job=self.requests.get()
             if job is None:return
             token,cancel,r,mode,kind,index,target,orbit,zoom=job
-            def angles(i): return tuple(a+b for a,b in zip(orbit,pose(i)))
+            def angles(i): return model_matrix(pose(i)) @ orbit
             if cancel.is_set():continue
             try:
                 if kind=='compare':
@@ -190,7 +202,7 @@ class Viewer:
         try:
             while True:self.requests.get_nowait()
         except Empty:pass
-        self.requests.put((self.token,self.cancel,self.renderer,self.mode.get(),kind,self.frame_index,target,self.orbit,self.zoom))
+        self.requests.put((self.token,self.cancel,self.renderer,self.mode.get(),kind,self.frame_index,target,self.orbit.copy(),self.zoom))
 
     def _abort(self):
         self.cancel.set();self.token+=1;self.live_busy=self.live_dirty=False
@@ -253,13 +265,25 @@ class Viewer:
     def _drag_start(self,event):
         if self.playing or self.pending or self.exporting:self._abort()
         self.orbit=self._angles(self.frame_index);self._set_index(0);self.frames=None
-        self.drag_origin=(event.x_root,event.y_root)
+        widget=getattr(event,'widget',None)
+        if widget is not None:
+            # Center and radius are the visible framebuffer, not the entire window.
+            area=next((a for a,label in self.cells.values() if widget in (a,label)),widget)
+            w,h=area.winfo_width(),area.winfo_height()
+            cx,cy=area.winfo_rootx()+w/2,area.winfo_rooty()+h/2
+            radius=max(40,min(w,h)*.48)
+        else:
+            cx,cy,radius=event.x_root,event.y_root,160
+        self.drag_origin=(event.x_root,event.y_root,cx,cy,radius,self.orbit.copy(),bool(getattr(event,'state',0)&1))
 
     def _drag_move(self,event):
         if self.drag_origin is None:return
-        x,y=self.drag_origin;dx,dy=event.x_root-x,event.y_root-y;self.drag_origin=(event.x_root,event.y_root)
-        a,b,c=self.orbit
-        self.orbit=((a+dy*.55)%360,(b+dx*.55)%360,c) if not event.state&1 else (a,b,(c+dx*.55)%360)
+        x,y,cx,cy,radius,start,roll=self.drag_origin
+        if roll:
+            delta=axis_angle((0,0,1),-(event.x_root-x)/radius)
+        else:
+            delta=arcball(sphere(x,y,cx,cy,radius),sphere(event.x_root,event.y_root,cx,cy,radius))
+        self.orbit=delta @ start
         self._pose_info();self.request_preview()
 
     def _drag_end(self,event):
@@ -273,7 +297,7 @@ class Viewer:
         self.frames=None;self.zoom=max(.4,min(2.5,self.zoom*factor));self._pose_info();self.request_preview()
 
     def set_orientation(self,angles):
-        self.orbit=angles;self._set_index(0);self.invalidate()
+        self.orbit=model_matrix(angles);self._set_index(0);self.invalidate()
 
     def reset_orbit(self):
         self.zoom=1.;self.set_orientation((12.,24.,0.))
@@ -315,10 +339,10 @@ class Viewer:
         if self.playing and self.frames is not None:
             i=int((perf_counter()-self.started)*FPS)%FRAME_COUNT
             if i!=self.frame_index:self._set_index(i);self.display(self.frames[i])
-        self.root.after(12,self.poll)
+        self.poll_after=self.root.after(12,self.poll)
 
     def set_model(self,path):
-        try:r=Renderer(load_obj(path),self.width,self.height,self.backend.get())
+        try:r=Renderer(load_obj(path),self.width,self.height,self.backend.get(),self.material)
         except Exception as exc:messagebox.showerror('No se pudo abrir OBJ',str(exc),parent=self.root);return
         self.renderer,self.path=r,Path(path);self.reset_orbit()
 
@@ -327,9 +351,23 @@ class Viewer:
         if path:self.set_model(path)
 
     def change_backend(self):
-        try:r=Renderer(self.renderer.mesh,self.width,self.height,self.backend.get())
-        except RuntimeError as exc:self.backend.set(self.renderer.backend);messagebox.showwarning('Backend no disponible',str(exc),parent=self.root);return
+        try:r=Renderer(self.renderer.mesh,self.width,self.height,self.backend.get(),self.material)
+        except (RuntimeError,ValueError) as exc:self.backend.set(self.renderer.backend);messagebox.showwarning('Backend no disponible',str(exc),parent=self.root);return
         self.renderer=r;self.invalidate()
+
+    def material_hex(self):
+        return '#'+''.join(f'{round(v*255):02X}' for v in self.material)
+
+    def choose_material(self):
+        _, value=colorchooser.askcolor(color=self.material_hex(),parent=self.root,title='Color base del material')
+        if value:self.set_material(value)
+
+    def set_material(self,value):
+        base=tuple(BASE) if value is None else tuple(int(value[i:i+2],16)/255 for i in (1,3,5))
+        requested=self.backend.get()
+        if base != tuple(BASE):requested='reference'
+        self.renderer=Renderer(self.renderer.mesh,self.width,self.height,requested,base)
+        self.material=base;self.backend.set(requested);self.invalidate()
 
     def save_png(self):
         if self.live_busy or self.current is None:
@@ -346,7 +384,14 @@ class Viewer:
         if path:self.exporting=True;self.progress['value']=0;self._new_job('gif',Path(path))
 
     def close(self):
-        self.closed=True;self.cancel.set();self.requests.put(None);self.root.destroy()
+        if self.closed:return
+        self.closed=True;self.cancel.set();self.requests.put(None)
+        for timer in (getattr(self,'poll_after',None),self.resize_after):
+            if timer is not None:
+                try:self.root.after_cancel(timer)
+                except tk.TclError:pass
+        try:self.root.destroy()
+        except tk.TclError:pass
 
 
 def main(path=DEFAULT,mode='Phong',backend='reference',width=360,height=360):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cgeihc-software-renderer"
-version = "0.5.0"
+version = "0.6.0"
 description = "Educational software 3D renderer with optional native acceleration"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26,<3", "Pillow>=10,<13"]

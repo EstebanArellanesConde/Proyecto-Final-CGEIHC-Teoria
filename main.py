@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     if args.width <= 0 or args.height <= 0:
         parser.error("La resolución debe ser positiva")
-    args.backend = args.backend or ("reference" if args.render or args.gif else "auto")
+    args.backend = args.backend or "reference"
     if args.render or args.gif:
         renderer = Renderer(load_obj(args.obj), args.width, args.height, args.backend)
         if args.gif:

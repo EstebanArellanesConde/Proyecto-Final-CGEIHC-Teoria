@@ -14,5 +14,5 @@ def vectors(position, normal):
 def diffuse(n,l):
     return np.maximum(np.sum(n*l,axis=-1),0)
 
-def color(d,s=0):
-    return np.clip(BASE*(KA+KD*np.asarray(d)[...,None])+KS*np.asarray(s)[...,None],0,1)
+def color(d,s=0,base=BASE):
+    return np.clip(np.asarray(base)*(KA+KD*np.asarray(d)[...,None])+KS*np.asarray(s)[...,None],0,1)
