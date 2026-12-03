@@ -1,0 +1,40 @@
+import argparse
+from pathlib import Path
+
+from viewer.mesh import load_obj
+from viewer.renderer import MODES, Renderer
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Visualizador 3D híbrido")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--render", type=Path, help="Exporta un cuadro PNG")
+    output.add_argument("--gif", type=Path, help="Exporta la animación en bucle")
+    parser.add_argument("--obj", type=Path, default=Path(__file__).parent / "assets/bottle.obj")
+    parser.add_argument("--mode", choices=MODES, default="Phong")
+    parser.add_argument("--angles", type=float, nargs=3, default=(15, 25, 10))
+    parser.add_argument("--backend", choices=("reference", "native", "cuda", "auto"), default="reference")
+    parser.add_argument("--width", type=int, default=360)
+    parser.add_argument("--height", type=int, default=360)
+    args = parser.parse_args()
+    if args.width <= 0 or args.height <= 0:
+        parser.error("La resolución debe ser positiva")
+    if args.render or args.gif:
+        renderer = Renderer(load_obj(args.obj), args.width, args.height, args.backend)
+        if args.gif:
+            from viewer.export import export_gif
+
+            export_gif(renderer, args.gif, args.mode)
+        else:
+            from PIL import Image
+
+            args.render.parent.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(renderer.render(args.angles, args.mode)).save(args.render)
+    else:
+        from viewer.gui import main as run_gui
+
+        run_gui(args.obj, args.mode, args.backend, args.width, args.height)
+
+
+if __name__ == "__main__":
+    main()
