@@ -42,3 +42,32 @@ def wire_polygon(buffer,poly):
         x,y=np.rint(np.linspace(a[:2],b[:2],n+1)).astype(int).T
         mask=(x>=0)&(x<w)&(y>=0)&(y<h)
         buffer[y[mask],x[mask]]=[101,213,239]
+
+
+def wire_mesh(buffer, clip, faces):
+    """Batch DDA on unique visible-domain edges; homogeneous clipping at borders."""
+    from viewer.transforms.clip_space import PLANES, clip_polygon
+    h, w = buffer.shape[:2]
+    inside = np.all(clip @ PLANES.T >= 0, axis=1)
+    full = inside[faces].all(axis=1)
+    # A shared edge need only be drawn once; all edges have the same color.
+    tris = faces[full]
+    edges = np.concatenate((tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]))
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    screen = np.zeros((len(clip), 2))
+    screen[inside] = viewport(clip[inside], w, h)[:, :2]
+    for start in range(0, len(edges), 128):
+        e = edges[start:start+128]
+        a, b = screen[e[:, 0]], screen[e[:, 1]]
+        d = b-a
+        n = np.maximum(1, np.ceil(np.abs(d).max(axis=1)).astype(int))
+        k = np.arange(n.max()+1)[None, :]
+        valid = k <= n[:, None]
+        xy = np.rint(a[:, None, :] + d[:, None, :] * (k/n[:, None])[..., None]).astype(int)
+        x, y = xy[..., 0], xy[..., 1]
+        valid &= (x >= 0) & (x < w) & (y >= 0) & (y < h)
+        buffer[y[valid], x[valid]] = [101, 213, 239]
+    for f in faces[~full]:
+        poly = clip_polygon(clip[f])
+        if len(poly) >= 3:
+            wire_polygon(buffer, poly)

@@ -5,7 +5,7 @@ from viewer.transforms.world_space import model_matrix,world_space,normal_matrix
 from viewer.transforms.camera_space import view_matrix,camera_space
 from viewer.transforms.clip_space import projection_matrix,clip_space,clip_polygon
 from viewer.lighting import lambert,gouraud
-from viewer.rasterizer import triangle,wire_polygon
+from viewer.rasterizer import triangle,wire_mesh
 from viewer import native_backend
 
 MODES=('Wireframe','Lambert','Gouraud','Phong','Blinn-Phong')
@@ -18,26 +18,32 @@ class Renderer:
         self.local=object_space(mesh.vertices)
         self.view=view_matrix(); self.proj=projection_matrix(aspect=width/height)
 
-    def render(self,angles=(0,0,0),mode='Phong'):
+    def render(self,angles=(0,0,0),mode='Phong',zoom=1.0):
         if mode not in MODES: raise ValueError('Modo desconocido')
+        if not np.isfinite(zoom) or not 0.4 <= zoom <= 2.5:
+            raise ValueError('Zoom fuera de rango')
         matrix=model_matrix(angles)
         world=world_space(self.local,matrix)
         camera=camera_space(world,self.view)
-        clip=clip_space(camera,self.proj)
+        projection=self.proj.copy()
+        projection[:2,:2]*=zoom
+        clip=clip_space(camera,projection)
+        buffer=np.empty((self.height,self.width,3),np.uint8); buffer[:]=[18,25,36]
+        if mode=='Wireframe':
+            wire_mesh(buffer,clip,self.mesh.faces)
+            return buffer
         positions=world[:,:3][self.mesh.faces]
         normals=normalize(self.mesh.normals@normal_matrix(matrix).T)
         face_normals=normalize(np.cross(positions[:,1]-positions[:,0],positions[:,2]-positions[:,0]))
         flat=lambert.shade(positions.mean(axis=1),face_normals) if mode=='Lambert' else None
         colors=gouraud.vertex_colors(positions,normals) if mode=='Gouraud' else np.zeros_like(normals)
         attrs=np.concatenate((clip[self.mesh.faces],positions,normals,colors),axis=2)
-        buffer=np.empty((self.height,self.width,3),np.uint8); buffer[:]=[18,25,36]
         depth=np.full((self.height,self.width),np.inf)
         triangles,flats=[],[]
         # No se descartan caras posteriores; Z-buffer resuelve visibilidad.
         for i,face in enumerate(attrs):
             poly=clip_polygon(face)
             if len(poly)<3: continue
-            if mode=='Wireframe': wire_polygon(buffer,poly); continue
             for j in range(1,len(poly)-1):
                 tri=poly[[0,j,j+1]]
                 if self.lib is None:
