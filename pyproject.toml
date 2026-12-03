@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cgeihc-software-renderer"
+version = "0.3.0"
+description = "Educational software 3D renderer with optional native acceleration"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26,<3", "Pillow>=10,<13"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.9,<1"]
+package = ["pyinstaller>=6.15,<7"]
+
+[tool.setuptools.packages.find]
+include = ["viewer*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["build", "artifacts"]
+
+[tool.ruff.lint]
+# Start with correctness checks; enable formatting after the legacy cleanup.
+select = ["F", "E9"]

@@ -1,0 +1,2 @@
+# Install the runtime dependencies from pyproject.toml in editable mode.
+-e .
