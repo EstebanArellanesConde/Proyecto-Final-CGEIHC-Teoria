@@ -30,30 +30,39 @@ def library(backend):
                 if lib.renderer_device_count() < 1:
                     raise RuntimeError('No hay GPU CUDA accesible')
             lib.render_pixels.restype = ct.c_int
-            lib.render_pixels.argtypes = [ct.c_int] * 7 + [ct.c_void_p] * 5
+            lib.render_pixels.argtypes = [ct.c_int] * 8 + [ct.c_void_p] * 5
+            if hasattr(lib, "render_pixels_v2"):
+                lib.render_pixels_v2.restype = ct.c_int
+                lib.render_pixels_v2.argtypes = [ct.c_int] * 8 + [ct.c_void_p] * 6
             return lib
         except (OSError, AttributeError, RuntimeError) as exc:
             errors.append(str(exc))
     raise RuntimeError(f'Backend {backend} no disponible: ' + ('; '.join(errors) or 'biblioteca no compilada'))
 
 
-def choose(requested):
+def choose(requested, custom=False):
     if requested == 'reference':
         return 'reference', None
     if requested == 'auto':
         # Small models often benefit more from the CPU, avoiding transfers to GPU.
         for name in ('native', 'cuda'):
             try:
-                return name, library(name)
+                lib = library(name)
+                if custom and not hasattr(lib, "render_pixels_v2"):
+                    continue
+                return name, lib
             except RuntimeError:
                 pass
         return 'reference', None
     if requested not in ('native', 'cuda'):
         raise ValueError(f'Backend desconocido: {requested}')
-    return requested, library(requested)
+    lib = library(requested)
+    if custom and not hasattr(lib, "render_pixels_v2"):
+        raise RuntimeError("Este backend no admite colores personalizados: recompila C++ o usa Python")
+    return requested, lib
 
 
-def render(lib, width, height, mode, triangles, flats, buffer):
+def render(lib, width, height, mode, triangles, flats, buffer, base=(.16,.65,.87)):
     tris = np.array(triangles, dtype=np.float64).reshape(-1, 3, 13)
     if len(tris):
         p = viewport(tris.reshape(-1, 13)[:, :4], width, height).reshape(-1, 3, 3)
@@ -72,6 +81,11 @@ def render(lib, width, height, mode, triangles, flats, buffer):
     offsets[1:] = np.cumsum([len(b) for b in bins], dtype=np.int64)
     ids = np.array([i for b in bins for i in b], dtype=np.int32)
     ptrs = [ct.c_void_p(a.ctypes.data) for a in (tris,flat,offsets,ids,buffer)]
-    result = lib.render_pixels(width,height,MODES[mode],TILE,nx,ny,len(tris),len(ids),*ptrs)
+    args = (width,height,MODES[mode],TILE,nx,ny,len(tris),len(ids),*ptrs)
+    if hasattr(lib, "render_pixels_v2"):
+        rgb = np.ascontiguousarray(base, dtype=np.float64)
+        result = lib.render_pixels_v2(*args, ct.c_void_p(rgb.ctypes.data))
+    else:
+        result = lib.render_pixels(*args)
     if result:
         raise RuntimeError(f'Error del backend nativo/CUDA: {result}')

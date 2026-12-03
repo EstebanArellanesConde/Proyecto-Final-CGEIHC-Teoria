@@ -17,7 +17,7 @@ HD V3 read3(const double* p){return {p[0],p[1],p[2]};}
 HD V3 mix3(const double* a,const double* b,const double* c,int i,double u,double v,double w){return add(add(mul(read3(a+i),u),mul(read3(b+i),v)),mul(read3(c+i),w));}
 HD uint8_t channel(double x){return static_cast<uint8_t>(nearbyint(fmin(1.0,fmax(0.0,x))*255.0));}
 // Each pixel belongs to a single worker. The stable triangle order resolves ties.
-HD void pixel(int x,int y,int width,int mode,const double* tris,const double* flat,const int* ids,int begin,int end,uint8_t* rgb){
+HD void pixel(int x,int y,int width,int mode,const double* tris,const double* flat,const int* ids,int begin,int end,uint8_t* rgb,V3 base={.16,.65,.87}){
     double best=INFINITY, u=0,v=0,w=0; int winner=-1;
     for(int k=begin;k<end;++k){
         int i=ids[k]; const double* a=tris+39ULL*i; const double* b=a+13; const double* c=b+13;
@@ -47,7 +47,7 @@ HD void pixel(int x,int y,int width,int mode,const double* tris,const double* fl
                 if(mode==3) spec=pow(fmax(dot(sub(mul(n,2.*dot(n,l)),l),eye),0.),32.);
                 else spec=pow(fmax(dot(n,norm(add(l,eye))),0.),128.);
             }
-            color=add(mul({.16,.65,.87},.17+.78*d),{.48*spec,.48*spec,.48*spec});
+            color=add(mul(base,.17+.78*d),{.48*spec,.48*spec,.48*spec});
         }
     }
     out[0]=channel(color.x);out[1]=channel(color.y);out[2]=channel(color.z);

@@ -27,7 +27,7 @@ def main():
       expected=view.renderer.render(view._angles(view.frame_index),m,view.zoom)
       assert np.array_equal(expected,f),m
      view.set_material('#EB8C00');until(lambda:not view.live_busy)
-     assert view.renderer.backend=='reference' and view.material_hex()=='#EB8C00'
+     assert view.renderer.backend in ('reference','native','cuda') and view.material_hex()=='#EB8C00'
      view.set_material(None);until(lambda:not view.live_busy)
      view.backend.set('auto');view.change_backend();until(lambda:not view.live_busy)
      view._zoom_by(1.1);until(lambda:not view.live_busy)

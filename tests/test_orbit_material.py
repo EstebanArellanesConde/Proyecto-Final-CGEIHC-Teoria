@@ -33,6 +33,7 @@ def test_matrix_orientation_and_material():
         assert red[mask,0].mean()>blue[mask,0].mean()
     assert np.array_equal(r.render(angles,'Wireframe'),custom.render(angles,'Wireframe'))
     assert r.base==tuple(BASE)
-    assert Renderer(mesh,100,100,'auto',(1,0,0)).backend=='reference'
-    with pytest.raises(ValueError):Renderer(mesh,100,100,'native',(1,0,0))
+    auto=Renderer(mesh,100,100,'auto',(1,0,0))
+    assert auto.backend in ('reference','native','cuda')
+    assert np.allclose(auto.render(angles,'Phong'),Renderer(mesh,100,100,'reference',(1,0,0)).render(angles,'Phong'),atol=1)
     with pytest.raises(ValueError):Renderer(mesh,100,100,base=(1,0,2))

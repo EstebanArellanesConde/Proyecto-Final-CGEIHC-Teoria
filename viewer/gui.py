@@ -5,8 +5,6 @@ from pathlib import Path
 from threading import Thread, Event
 from queue import Queue, Empty
 from time import perf_counter
-import math
-import numpy as np
 from viewer.orbit import sphere, arcball, axis_angle, euler_display
 from viewer.transforms.world_space import model_matrix
 from viewer.lighting.common import BASE
@@ -128,7 +126,7 @@ class Viewer:
         ttk.Label(bottom,textvariable=self.timeline_text,style='Muted.TLabel').pack(side='right')
         status=tk.Frame(self.root,bg=BG,padx=20,pady=6);status.pack(fill='x')
         tk.Label(status,textvariable=self.status,bg=BG,fg=MUTED,anchor='w').pack(side='left',fill='x',expand=True)
-        tk.Label(status,text='CGEIHC  /  0.6',bg=BG,fg=ACCENT).pack(side='right')
+        tk.Label(status,text='CGEIHC  /  0.7',bg=BG,fg=ACCENT).pack(side='right')
         self._show_workspace();self._set_index(0)
 
     def _cell(self,parent,name):
@@ -158,7 +156,7 @@ class Viewer:
     def _metadata(self):
         mesh=self.renderer.mesh
         self.info.set(f'{self.path.name}\n{len(mesh.vertices):,} vértices · {len(mesh.faces):,} triángulos')
-        self.backend_label.configure(text=f'Activo: {self.renderer.backend}\n{self.width} × {self.height} px'+('\nColor personalizado: Python' if self.material != tuple(BASE) else ''))
+        self.backend_label.configure(text=f'Activo: {self.renderer.backend}\n{self.width} × {self.height} px'+('\nMaterial personalizado' if self.material != tuple(BASE) else ''))
         self.material_button.configure(text='Color · '+self.material_hex())
         self._pose_info()
 
@@ -365,9 +363,13 @@ class Viewer:
     def set_material(self,value):
         base=tuple(BASE) if value is None else tuple(int(value[i:i+2],16)/255 for i in (1,3,5))
         requested=self.backend.get()
-        if base != tuple(BASE):requested='reference'
-        self.renderer=Renderer(self.renderer.mesh,self.width,self.height,requested,base)
-        self.material=base;self.backend.set(requested);self.invalidate()
+        try:
+            candidate=Renderer(self.renderer.mesh,self.width,self.height,requested,base)
+        except RuntimeError:
+            # Keep the requested engine, and use auto for this material if needed.
+            candidate=Renderer(self.renderer.mesh,self.width,self.height,'auto',base)
+        self.renderer=candidate
+        self.material=base;self.invalidate()
 
     def save_png(self):
         if self.live_busy or self.current is None:
@@ -395,6 +397,8 @@ class Viewer:
 
 
 def main(path=DEFAULT,mode='Phong',backend='reference',width=360,height=360):
+    from viewer.platform_support import enable_dpi_awareness
+    enable_dpi_awareness()
     root=tk.Tk()
     try:Viewer(root,path,mode,backend,width,height)
     except Exception as exc:root.withdraw();messagebox.showerror('Render Studio',str(exc),parent=root);root.destroy();raise

@@ -31,7 +31,9 @@ jobs:
           name: RenderStudio-Windows-x64
           path: |
             dist/RenderStudio.exe
+            dist/SHA256SUMS.txt
             artifacts/*.png
+            artifacts/hardware.json
             LICENSE
           if-no-files-found: error
           retention-days: 14
