@@ -2,7 +2,12 @@
 
 **Computación Gráfica e Interacción Humano-Computadora** — Proyecto final  
 **Profesor:** Zian Fanti · **Entrega:** 3 de diciembre de 2026  
-**Integrantes:** completar con los nombres de los dos miembros del equipo.
+**Integrantes:** 
+
+Arellanes Conde Estevan
+
+
+Ortega Teloxa Miguel Alfredo
 
 Implementación educativa de un pipeline de renderizado en CPU. No emplea OpenGL, MeshLib, Open3D ni un motor 3D. NumPy realiza operaciones matemáticas; Tkinter y Pillow sólo presentan o exportan el framebuffer RGB. La botella de prueba es una malla de revolución original generada por `assets/generate_bottle.py`, con 282 vértices y 560 triángulos.
 
