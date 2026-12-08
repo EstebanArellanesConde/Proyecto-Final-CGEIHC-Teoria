@@ -51,6 +51,14 @@ class Renderer:
         distances=attrs[:,:,:4] @ PLANES.T
         inside=np.all(distances>=0,axis=(1,2))
         outside=np.any(np.all(distances<0,axis=1),axis=1)
+        # Fast path for fully classified meshes. Boolean indexing preserves the
+        # input order (important for equal-depth fragments) and avoids per-face
+        # Python allocation when no triangle crosses a clipping plane.
+        if self.lib is not None and np.all(inside | outside):
+            selected = attrs[inside]
+            selected_flat = flat[inside] if flat is not None else np.zeros((len(selected), 3))
+            native_backend.render(self.lib,self.width,self.height,mode,selected,selected_flat,buffer,self.base)
+            return buffer
         triangles,flats=[],[]
         # No se descartan caras posteriores; Z-buffer resuelve visibilidad.
         for i,face in enumerate(attrs):
