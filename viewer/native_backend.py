@@ -17,7 +17,13 @@ def library(backend):
     override = os.getenv('RENDERER_' + ('CUDA' if backend == 'cuda' else 'CPU') + '_LIBRARY')
     paths = [Path(override)] if override else [ROOT / 'native' / filename] + [ROOT / 'build' / kind / 'bin' / 'Release' / filename for kind in ('cuda', 'cpu')]
     if not override and getattr(sys, 'frozen', False):
-        paths.append(Path(sys.executable).resolve().parent / filename)
+        exe_dir = Path(sys.executable).resolve().parent
+        if getattr(sys, '_MEIPASS', None):
+            paths.append(Path(sys._MEIPASS) / 'native' / filename)
+        paths.append(exe_dir / filename)
+        if sys.platform == 'darwin':
+            for directory in ('Frameworks', 'Resources'):
+                paths.append(exe_dir.parent / directory / 'native' / filename)
     errors = []
     for p in paths:
         if not p.is_file():

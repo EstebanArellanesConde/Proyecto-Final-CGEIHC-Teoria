@@ -1,4 +1,5 @@
 """Synchronized software-rendered viewports. All Tk access stays on the UI thread."""
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
 from pathlib import Path
@@ -48,8 +49,9 @@ class Viewer:
         Thread(target=self._worker, daemon=True).start()
         self.request_preview(); self.poll_after = root.after(12, self.poll)
         root.protocol('WM_DELETE_WINDOW', self.close)
-        for key, callback in [('<Control-o>', self.open_file), ('<Control-s>', self.save_png),
-                              ('<Control-d>', self.compare), ('<F5>', self.toggle_play),
+        modifier = 'Command' if sys.platform == 'darwin' else 'Control'
+        for key, callback in [(f'<{modifier}-o>', self.open_file), (f'<{modifier}-s>', self.save_png),
+                              (f'<{modifier}-d>', self.compare), ('<F5>', self.toggle_play),
                               ('<Escape>', self.stop), ('<Home>', self.reset_orbit)]:
             root.bind(key, lambda e, f=callback: f())
 
@@ -126,7 +128,7 @@ class Viewer:
         ttk.Label(bottom,textvariable=self.timeline_text,style='Muted.TLabel').pack(side='right')
         status=tk.Frame(self.root,bg=BG,padx=20,pady=6);status.pack(fill='x')
         tk.Label(status,textvariable=self.status,bg=BG,fg=MUTED,anchor='w').pack(side='left',fill='x',expand=True)
-        tk.Label(status,text='CGEIHC  /  0.7',bg=BG,fg=ACCENT).pack(side='right')
+        tk.Label(status,text='CGEIHC  /  0.8',bg=BG,fg=ACCENT).pack(side='right')
         self._show_workspace();self._set_index(0)
 
     def _cell(self,parent,name):
@@ -288,7 +290,15 @@ class Viewer:
         if self.drag_origin is not None:self._drag_move(event)
         self.drag_origin=None
 
-    def _wheel(self,event):self._zoom_by(1.1 if event.delta>0 else 1/1.1)
+    def _wheel(self,event):
+        if not event.delta:
+            return
+        # Aqua trackpads send small, frequent scroll deltas; avoid a full
+        # 10 percent zoom for every event. Windows/X11 retain existing behavior.
+        if sys.platform == 'darwin':
+            self._zoom_by(1.025 ** max(-8, min(8, event.delta)))
+        else:
+            self._zoom_by(1.1 if event.delta>0 else 1/1.1)
 
     def _zoom_by(self,factor):
         if self.playing or self.pending or self.exporting:self._abort()
